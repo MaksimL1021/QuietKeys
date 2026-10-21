@@ -1,11 +1,16 @@
 package org.quietkeys.keyboard
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.text.InputType
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -22,6 +27,15 @@ class QuietKeysService : InputMethodService() {
 
     private lateinit var root: LinearLayout
     private var keyH = 0
+    private var letterH = 0
+    private var numberH = 0
+
+    private val shiftGlyph = "⬆︎"
+
+    private val vibrator: Vibrator? by lazy {
+        @Suppress("DEPRECATION")
+        getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    }
 
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var deleteRunnable: Runnable? = null
@@ -60,7 +74,7 @@ class QuietKeysService : InputMethodService() {
     private fun buildKeyboard(): View {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(28))
+            setPadding(dp(3), dp(6), dp(3), dp(44))
             setBackgroundColor(Color.BLACK)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -70,6 +84,8 @@ class QuietKeysService : InputMethodService() {
         val target = resources.displayMetrics.heightPixels / 3
         val overhead = dp(10) + (dp(4) + dp(3)) * 5
         keyH = ((target - overhead) / 5).coerceIn(dp(28), dp(46))
+        numberH = (keyH * 0.82f).toInt()
+        letterH = (numberH * 1.05f).toInt()
         renderKeys()
         return root
     }
@@ -78,7 +94,7 @@ class QuietKeysService : InputMethodService() {
         if (!::root.isInitialized) return
         root.removeAllViews()
 
-        addRow(numberRow, (keyH * 0.66f).toInt(), 16f)
+        addRow(numberRow, numberH, 18f)
 
         val rows = if (!symbols) {
             when (languageIndex) {
@@ -96,19 +112,33 @@ class QuietKeysService : InputMethodService() {
 
         rows.forEachIndexed { i, rowText ->
             val line = newRow()
-            if (!symbols && i == 2) {
-                line.addView(
-                    keyButton("⇧", 27f, special = true) {
+            if (i == 2) {
+                val left: View = if (!symbols) {
+                    keyButton(shiftGlyph, 24f, special = true) {
                         shifted = !shifted
                         renderKeys()
-                    },
-                    params(0.95f)
-                )
+                    }
+                } else {
+                    View(this).apply { layoutParams = params(0.95f) }
+                }
+                line.addView(left, params(0.95f))
             }
             rowText.split(" ").filter { it.isNotBlank() }.forEach { key ->
                 val shown = if (!shifted || symbols) key else key.uppercase(Locale.ROOT)
+                val longAction: (() -> Unit)? =
+                    if (!symbols && languageIndex == 0 && key == "е") {
+                        {
+                            commit(if (shifted) "Ё" else "ё")
+                            if (shifted) {
+                                shifted = false
+                                renderKeys()
+                            }
+                        }
+                    } else {
+                        null
+                    }
                 line.addView(
-                    keyButton(shown, 25f) {
+                    keyButton(shown, 21f, longPress = longAction) {
                         commit(shown)
                         if (shifted) {
                             shifted = false
@@ -118,7 +148,7 @@ class QuietKeysService : InputMethodService() {
                     params(1f)
                 )
             }
-            if (!symbols && i == 2) {
+            if (i == 2) {
                 line.addView(backspaceButton(), params(1.05f))
             }
             root.addView(line)
@@ -162,6 +192,7 @@ class QuietKeysService : InputMethodService() {
         button.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    vibrate()
                     startDelete()
                     true
                 }
@@ -207,16 +238,19 @@ class QuietKeysService : InputMethodService() {
         label: String,
         size: Float,
         special: Boolean = false,
+        longPress: (() -> Unit)? = null,
         action: () -> Unit
     ): Button {
         val button = Button(this)
         button.text = label
         button.isAllCaps = false
         button.textSize = size
-        button.typeface = Typeface.DEFAULT
+        button.typeface =
+            if (special) Typeface.DEFAULT
+            else Typeface.create("sans-serif-light", Typeface.NORMAL)
         button.stateListAnimator = null
         button.setTextColor(
-            if (label == "⇧" && shifted) Color.rgb(91, 153, 255)
+            if (label == shiftGlyph && shifted) Color.rgb(91, 153, 255)
             else Color.rgb(245, 245, 250)
         )
         val bg = GradientDrawable()
@@ -231,22 +265,65 @@ class QuietKeysService : InputMethodService() {
         button.minimumHeight = 0
         button.minWidth = 0
         button.setPadding(dp(1), 0, dp(1), 0)
-        button.layoutParams = LinearLayout.LayoutParams(0, keyH, 1f).apply {
-            setMargins(dp(3), dp(2), dp(3), dp(2))
+        button.layoutParams = LinearLayout.LayoutParams(0, letterH, 1f).apply {
+            setMargins(dp(1), dp(2), dp(1), dp(2))
         }
-        button.setOnClickListener { action() }
+        val handled = BooleanArray(1)
+        var longRunnable: Runnable? = null
+        button.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    vibrate()
+                    handled[0] = false
+                    if (longPress != null) {
+                        val r = Runnable {
+                            longPress()
+                            handled[0] = true
+                        }
+                        longRunnable = r
+                        repeatHandler.postDelayed(r, 260L)
+                    } else {
+                        action()
+                        handled[0] = true
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    longRunnable?.let { repeatHandler.removeCallbacks(it) }
+                    if (!handled[0]) action()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    longRunnable?.let { repeatHandler.removeCallbacks(it) }
+                    true
+                }
+                else -> false
+            }
+        }
         return button
     }
 
-    private fun params(weight: Float, h: Int = keyH): LinearLayout.LayoutParams =
+    private fun params(weight: Float, h: Int = letterH): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(0, h, weight).apply {
-            setMargins(dp(3), dp(2), dp(3), dp(2))
+            setMargins(dp(1), dp(2), dp(1), dp(2))
         }
 
     private fun handleEnter() {
         val connection = currentInputConnection ?: return
-        val action = (currentInputEditorInfo?.imeOptions ?: EditorInfo.IME_ACTION_NONE) and 0xFF
-        if (action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED) {
+        val info = currentInputEditorInfo
+        val imeOptions = info?.imeOptions ?: 0
+        val inputType = info?.inputType ?: 0
+
+        val isMultiline =
+            (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT &&
+                (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        val noEnterAction = (imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
+        val action = imeOptions and EditorInfo.IME_MASK_ACTION
+
+        if (isMultiline || noEnterAction ||
+            action == EditorInfo.IME_ACTION_NONE ||
+            action == EditorInfo.IME_ACTION_UNSPECIFIED
+        ) {
             connection.commitText("\n", 1)
         } else {
             connection.performEditorAction(action)
@@ -255,6 +332,17 @@ class QuietKeysService : InputMethodService() {
 
     private fun commit(text: String) {
         currentInputConnection?.commitText(text, 1)
+    }
+
+    private fun vibrate() {
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            v.vibrate(VibrationEffect.createOneShot(12L, 36))
+        } else {
+            @Suppress("DEPRECATION")
+            v.vibrate(12L)
+        }
     }
 
     private fun dp(value: Int): Int =
