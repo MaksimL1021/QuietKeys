@@ -29,6 +29,7 @@ class QuietKeysService : InputMethodService() {
 
     private var languageIndex = 0
     private var shifted = false
+    private var capsLock = false
     private var symbols = false
 
     private lateinit var root: LinearLayout
@@ -40,6 +41,7 @@ class QuietKeysService : InputMethodService() {
     private val ruLongPress = mapOf("е" to "ё", "ь" to "ъ")
 
     private val shiftGlyph = "⬆︎"
+    private val capsGlyph = "⇪"
 
     private val vibrator: Vibrator? by lazy {
         @Suppress("DEPRECATION")
@@ -75,6 +77,7 @@ class QuietKeysService : InputMethodService() {
     override fun onCreateInputView(): View {
         languageIndex = 0
         shifted = false
+        capsLock = false
         symbols = false
         return buildKeyboard()
     }
@@ -128,8 +131,23 @@ class QuietKeysService : InputMethodService() {
             val line = newRow()
             if (i == 2) {
                 val left: View = if (!symbols) {
-                    keyButton(shiftGlyph, 24f, special = true) {
-                        shifted = !shifted
+                    val shiftLabel = if (capsLock) capsGlyph else shiftGlyph
+                    keyButton(
+                        shiftLabel,
+                        24f,
+                        special = true,
+                        longPress = {
+                            capsLock = !capsLock
+                            shifted = false
+                            renderKeys()
+                        }
+                    ) {
+                        if (capsLock) {
+                            capsLock = false
+                            shifted = false
+                        } else {
+                            shifted = !shifted
+                        }
                         renderKeys()
                     }
                 } else {
@@ -138,10 +156,11 @@ class QuietKeysService : InputMethodService() {
                 line.addView(left, params(0.95f))
             }
             rowText.split(" ").filter { it.isNotBlank() }.forEach { key ->
-                val shown = if (!shifted || symbols) key else key.uppercase(Locale.ROOT)
+                val upper = (shifted || capsLock) && !symbols
+                val shown = if (upper) key.uppercase(Locale.ROOT) else key
                 val alt = if (!symbols && languageIndex == 0) ruLongPress[key] else null
                 val altShown =
-                    if (alt != null && shifted) alt.uppercase(Locale.ROOT) else alt
+                    if (alt != null && upper) alt.uppercase(Locale.ROOT) else alt
                 val longAction: (() -> Unit)? =
                     if (altShown != null) {
                         {
@@ -282,8 +301,9 @@ class QuietKeysService : InputMethodService() {
             if (special) Typeface.DEFAULT
             else Typeface.create("sans-serif-light", Typeface.NORMAL)
         button.stateListAnimator = null
+        val isShiftKey = label == shiftGlyph || label == capsGlyph
         button.setTextColor(
-            if (label == shiftGlyph && shifted) Color.rgb(91, 153, 255)
+            if (isShiftKey && (shifted || capsLock)) Color.rgb(91, 153, 255)
             else Color.rgb(245, 245, 250)
         )
         val bg = GradientDrawable()
@@ -368,9 +388,9 @@ class QuietKeysService : InputMethodService() {
     }
 
     private fun vibrate() {
-        // Не вибрируем, когда звук на телефоне выключен (беззвучный или вибро-режим).
+        // Не вибрируем только в полностью беззвучном режиме; в режиме вибро — работает.
         val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
-        if (ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        if (ringerMode == AudioManager.RINGER_MODE_SILENT) return
 
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
