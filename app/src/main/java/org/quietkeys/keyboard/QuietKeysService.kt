@@ -94,9 +94,9 @@ class QuietKeysService : InputMethodService() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        val target = (resources.displayMetrics.heightPixels / 3 * 0.80f).toInt()
+        val target = (resources.displayMetrics.heightPixels / 3 * 0.88f).toInt()
         val overhead = dp(10) + (dp(4) + dp(3)) * 5
-        keyH = ((target - overhead) / 5).coerceIn(dp(22), dp(38))
+        keyH = ((target - overhead) / 5).coerceIn(dp(24), dp(42))
         numberH = (keyH * 0.82f).toInt()
         letterH = (numberH * 1.05f).toInt()
         bottomH = (letterH * 1.18f).toInt()
