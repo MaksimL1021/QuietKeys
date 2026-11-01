@@ -1,6 +1,7 @@
 package org.quietkeys.keyboard
 
 import android.content.Context
+import android.media.AudioManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -11,6 +12,11 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.SuperscriptSpan
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -29,12 +35,19 @@ class QuietKeysService : InputMethodService() {
     private var keyH = 0
     private var letterH = 0
     private var numberH = 0
+    private var bottomH = 0
+
+    private val ruLongPress = mapOf("е" to "ё", "ь" to "ъ")
 
     private val shiftGlyph = "⬆︎"
 
     private val vibrator: Vibrator? by lazy {
         @Suppress("DEPRECATION")
         getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    }
+
+    private val audioManager: AudioManager? by lazy {
+        getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
 
     private val repeatHandler = Handler(Looper.getMainLooper())
@@ -81,11 +94,12 @@ class QuietKeysService : InputMethodService() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        val target = resources.displayMetrics.heightPixels / 3
+        val target = (resources.displayMetrics.heightPixels / 3 * 0.95f).toInt()
         val overhead = dp(10) + (dp(4) + dp(3)) * 5
         keyH = ((target - overhead) / 5).coerceIn(dp(28), dp(46))
         numberH = (keyH * 0.82f).toInt()
         letterH = (numberH * 1.05f).toInt()
+        bottomH = (letterH * 1.18f).toInt()
         renderKeys()
         return root
     }
@@ -94,7 +108,7 @@ class QuietKeysService : InputMethodService() {
         if (!::root.isInitialized) return
         root.removeAllViews()
 
-        addRow(numberRow, numberH, 18f)
+        addRow(numberRow, numberH, 20f)
 
         val rows = if (!symbols) {
             when (languageIndex) {
@@ -125,10 +139,13 @@ class QuietKeysService : InputMethodService() {
             }
             rowText.split(" ").filter { it.isNotBlank() }.forEach { key ->
                 val shown = if (!shifted || symbols) key else key.uppercase(Locale.ROOT)
+                val alt = if (!symbols && languageIndex == 0) ruLongPress[key] else null
+                val altShown =
+                    if (alt != null && shifted) alt.uppercase(Locale.ROOT) else alt
                 val longAction: (() -> Unit)? =
-                    if (!symbols && languageIndex == 0 && key == "е") {
+                    if (altShown != null) {
                         {
-                            commit(if (shifted) "Ё" else "ё")
+                            commit(altShown)
                             if (shifted) {
                                 shifted = false
                                 renderKeys()
@@ -138,7 +155,7 @@ class QuietKeysService : InputMethodService() {
                         null
                     }
                 line.addView(
-                    keyButton(shown, 21f, longPress = longAction) {
+                    keyButton(labelWithHint(shown, altShown), 25f, longPress = longAction) {
                         commit(shown)
                         if (shifted) {
                             shifted = false
@@ -160,21 +177,21 @@ class QuietKeysService : InputMethodService() {
                 symbols = !symbols
                 renderKeys()
             },
-            params(1.3f)
+            params(1.3f, bottomH)
         )
         bottom.addView(
-            keyButton("◎", 24f, special = true) {
+            keyButton("🌐", 22f, special = true) {
                 languageIndex = (languageIndex + 1) % languageNames.size
                 renderKeys()
             },
-            params(1f)
+            params(1f, bottomH)
         )
-        bottom.addView(keyButton(",", 24f) { commit(",") }, params(0.9f))
-        bottom.addView(keyButton("␣", 20f) { commit(" ") }, params(5f))
-        bottom.addView(keyButton(".", 24f) { commit(".") }, params(0.9f))
+        bottom.addView(keyButton(",", 24f) { commit(",") }, params(0.9f, bottomH))
+        bottom.addView(keyButton("␣", 20f) { commit(" ") }, params(5f, bottomH))
+        bottom.addView(keyButton(".", 24f) { commit(".") }, params(0.9f, bottomH))
         bottom.addView(
             keyButton("↵", 26f, special = true) { handleEnter() },
-            params(1.35f)
+            params(1.35f, bottomH)
         )
         root.addView(bottom)
     }
@@ -234,8 +251,24 @@ class QuietKeysService : InputMethodService() {
         ).apply { bottomMargin = dp(4) }
     }
 
+    private fun labelWithHint(main: String, hint: String?): CharSequence {
+        if (hint == null) return main
+        val combined = "$main$hint"
+        val start = main.length
+        return SpannableString(combined).apply {
+            setSpan(RelativeSizeSpan(0.55f), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(SuperscriptSpan(), start, combined.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(
+                ForegroundColorSpan(Color.rgb(150, 150, 158)),
+                start,
+                combined.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+    }
+
     private fun keyButton(
-        label: String,
+        label: CharSequence,
         size: Float,
         special: Boolean = false,
         longPress: (() -> Unit)? = null,
@@ -247,7 +280,7 @@ class QuietKeysService : InputMethodService() {
         button.textSize = size
         button.typeface =
             if (special) Typeface.DEFAULT
-            else Typeface.create("sans-serif-light", Typeface.NORMAL)
+            else Typeface.create("sans-serif", Typeface.NORMAL)
         button.stateListAnimator = null
         button.setTextColor(
             if (label == shiftGlyph && shifted) Color.rgb(91, 153, 255)
@@ -259,7 +292,7 @@ class QuietKeysService : InputMethodService() {
         } else {
             bg.setColor(Color.rgb(54, 54, 58))
         }
-        bg.cornerRadius = dp(13).toFloat()
+        bg.cornerRadius = dp(13) * 0.9f
         button.background = bg
         button.minHeight = 0
         button.minimumHeight = 0
@@ -335,13 +368,18 @@ class QuietKeysService : InputMethodService() {
     }
 
     private fun vibrate() {
+        // Не вибрируем, когда звук на телефоне выключен (беззвучный или вибро-режим).
+        val ringerMode = audioManager?.ringerMode ?: AudioManager.RINGER_MODE_NORMAL
+        if (ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            v.vibrate(VibrationEffect.createOneShot(12L, 36))
+            // Лёгкое, мягкое нажатие: короткий тик с небольшой амплитудой.
+            v.vibrate(VibrationEffect.createOneShot(8L, 18))
         } else {
             @Suppress("DEPRECATION")
-            v.vibrate(12L)
+            v.vibrate(8L)
         }
     }
 
