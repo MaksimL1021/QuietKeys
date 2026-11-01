@@ -9,6 +9,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.text.InputType
@@ -31,6 +32,7 @@ class QuietKeysService : InputMethodService() {
     private var shifted = false
     private var capsLock = false
     private var symbols = false
+    private var lastShiftTapTime = 0L
 
     private lateinit var root: LinearLayout
     private var keyH = 0
@@ -132,21 +134,23 @@ class QuietKeysService : InputMethodService() {
             if (i == 2) {
                 val left: View = if (!symbols) {
                     val shiftLabel = if (capsLock) capsGlyph else shiftGlyph
-                    keyButton(
-                        shiftLabel,
-                        24f,
-                        special = true,
-                        longPress = {
-                            capsLock = !capsLock
-                            shifted = false
-                            renderKeys()
-                        }
-                    ) {
-                        if (capsLock) {
-                            capsLock = false
-                            shifted = false
-                        } else {
-                            shifted = !shifted
+                    keyButton(shiftLabel, 24f, special = true) {
+                        val now = SystemClock.uptimeMillis()
+                        when {
+                            capsLock -> {
+                                capsLock = false
+                                shifted = false
+                                lastShiftTapTime = 0L
+                            }
+                            now - lastShiftTapTime < 300L -> {
+                                capsLock = true
+                                shifted = false
+                                lastShiftTapTime = 0L
+                            }
+                            else -> {
+                                shifted = !shifted
+                                lastShiftTapTime = now
+                            }
                         }
                         renderKeys()
                     }
