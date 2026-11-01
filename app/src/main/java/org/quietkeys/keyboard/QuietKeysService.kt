@@ -87,16 +87,16 @@ class QuietKeysService : InputMethodService() {
     private fun buildKeyboard(): View {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(3), dp(6), dp(3), dp(44))
+            setPadding(dp(1), dp(6), dp(1), dp(44))
             setBackgroundColor(Color.BLACK)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        val target = (resources.displayMetrics.heightPixels / 3 * 1.08f).toInt()
+        val target = (resources.displayMetrics.heightPixels / 3 * 0.80f).toInt()
         val overhead = dp(10) + (dp(4) + dp(3)) * 5
-        keyH = ((target - overhead) / 5).coerceIn(dp(32), dp(54))
+        keyH = ((target - overhead) / 5).coerceIn(dp(22), dp(38))
         numberH = (keyH * 0.82f).toInt()
         letterH = (numberH * 1.05f).toInt()
         bottomH = (letterH * 1.18f).toInt()
@@ -155,7 +155,7 @@ class QuietKeysService : InputMethodService() {
                         null
                     }
                 line.addView(
-                    keyButton(labelWithHint(shown, altShown), 23f, longPress = longAction) {
+                    keyButton(labelWithHint(shown, altShown), 21f, longPress = longAction) {
                         commit(shown)
                         if (shifted) {
                             shifted = false
