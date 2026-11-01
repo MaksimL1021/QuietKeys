@@ -94,9 +94,9 @@ class QuietKeysService : InputMethodService() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
         }
-        val target = (resources.displayMetrics.heightPixels / 3 * 0.95f).toInt()
+        val target = (resources.displayMetrics.heightPixels / 3 * 1.08f).toInt()
         val overhead = dp(10) + (dp(4) + dp(3)) * 5
-        keyH = ((target - overhead) / 5).coerceIn(dp(28), dp(46))
+        keyH = ((target - overhead) / 5).coerceIn(dp(32), dp(54))
         numberH = (keyH * 0.82f).toInt()
         letterH = (numberH * 1.05f).toInt()
         bottomH = (letterH * 1.18f).toInt()
@@ -155,7 +155,7 @@ class QuietKeysService : InputMethodService() {
                         null
                     }
                 line.addView(
-                    keyButton(labelWithHint(shown, altShown), 25f, longPress = longAction) {
+                    keyButton(labelWithHint(shown, altShown), 23f, longPress = longAction) {
                         commit(shown)
                         if (shifted) {
                             shifted = false
@@ -280,7 +280,7 @@ class QuietKeysService : InputMethodService() {
         button.textSize = size
         button.typeface =
             if (special) Typeface.DEFAULT
-            else Typeface.create("sans-serif", Typeface.NORMAL)
+            else Typeface.create("sans-serif-light", Typeface.NORMAL)
         button.stateListAnimator = null
         button.setTextColor(
             if (label == shiftGlyph && shifted) Color.rgb(91, 153, 255)
